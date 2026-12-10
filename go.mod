@@ -1,6 +1,6 @@
 module github.com/coalaura/builder
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/coalaura/plain v1.6.6
