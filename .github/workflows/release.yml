@@ -22,14 +22,15 @@ jobs:
           - linux
           - darwin
       fail-fast: false
-
     steps:
     - name: Checkout
-      uses: actions/checkout@v7
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      with:
+        persist-credentials: false
 
     - name: Build
       id: build
-      uses: coalaura/build@v1
+      uses: coalaura/build@87774a6eeefef1966a15619db4aeb75ad97b7832 # v1
       with:
         version: ${{ github.ref_name }}
         os: ${{ matrix.goos }}
@@ -39,12 +40,47 @@ jobs:
         go-flags: |
           -ldflags=-X main.Version=${{ github.ref_name }}
 
+    - name: Upload unsigned binaries
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      with:
+        name: unsigned-${{ env.project_name }}-${{ matrix.goos }}-amd64
+        path: ${{ steps.build.outputs.path }}
+        if-no-files-found: error
+        retention-days: 1
+
+  sign:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: release
+    permissions: {}
+    strategy:
+      matrix:
+        goos:
+          - windows
+          - linux
+          - darwin
+      fail-fast: false
+    steps:
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+      with:
+        name: unsigned-${{ env.project_name }}-${{ matrix.goos }}-amd64
+        path: dist
+
+    - name: Load the pinned signing image
+      shell: bash
+      run: |
+        set -euo pipefail
+        image=coalaura/builder@sha256:f236584330dfbf0440e66e7e011c04fbe2e13c0d5781db7faf1c538c16b1b40e
+        docker pull "$image"
+        # The pinned sign action uses a local tag when the image is present.
+        id=$(docker image inspect --format '{{.Id}}' "$image")
+        docker tag "$id" coalaura/builder:v0.4.3
+
     - name: Sign
       id: sign
-      uses: coalaura/sign@v1
+      uses: coalaura/sign@cacc2321b4261606654bf2abea44b62ee41d5edb # v1
       with:
-        version: ${{ github.ref_name }}
-        path: ${{ steps.build.outputs.path }}
+        path: dist/${{ env.project_name }}-${{ matrix.goos }}-amd64${{ matrix.goos == 'windows' && '.exe' || '' }}
         key: ${{ secrets.COALAURA_PFX }}
         passphrase: ${{ secrets.COALAURA_PFX_PASSWORD }}
         chain: |
@@ -52,7 +88,7 @@ jobs:
           https://wiese2.org/pki/root.pem
 
     - name: Upload
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
       with:
         name: signed-${{ env.project_name }}-${{ matrix.goos }}-amd64
         path: ${{ steps.sign.outputs.path }}
@@ -97,7 +133,7 @@ jobs:
         echo "sha256=$SDK_SHA256" >> "$GITHUB_OUTPUT"
 
     - name: Upload macOS SDK
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
       with:
         name: macos-sdk
         path: ${{ runner.temp }}/macos-sdk.tar.gz
@@ -106,15 +142,18 @@ jobs:
         retention-days: 1
 
   container:
+    environment: release
     needs: macos-sdk
     runs-on: ubuntu-latest
 
     steps:
     - name: Checkout
-      uses: actions/checkout@v7
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      with:
+        persist-credentials: false
 
     - name: Download macOS SDK
-      uses: actions/download-artifact@v8
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
       with:
         name: macos-sdk
         path: ${{ runner.temp }}/macos-sdk
@@ -139,14 +178,7 @@ jobs:
         test -f "$SDK_PATH/usr/lib/libresolv.tbd"
         test -d "$SDK_PATH/System/Library/Frameworks"
 
-    - name: Log in to Docker Hub
-      env:
-        DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-        DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-      run: |
-        echo "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin
-
-    - name: Build and push images
+    - name: Build images
       shell: bash
       env:
         IMAGE: coalaura/${{ env.project_name }}
@@ -204,16 +236,26 @@ jobs:
           "${macos_tag_args[@]}" \
           .
 
-        for tag in "${standard_tags[@]}"; do
-          docker push "$tag"
-        done
+        printf '%s\n' "${standard_tags[@]}" "${macos_tags[@]}" > "$RUNNER_TEMP/builder-tags"
 
-        for tag in "${macos_tags[@]}"; do
+    - name: Log in to Docker Hub
+      env:
+        DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+        DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+      run: |
+        echo "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin
+
+    - name: Push images
+      shell: bash
+      run: |
+        set -euo pipefail
+        trap 'docker logout' EXIT
+        while IFS= read -r tag; do
           docker push "$tag"
-        done
+        done < "$RUNNER_TEMP/builder-tags"
 
   release:
-    needs: [build, container]
+    needs: [sign, container]
     runs-on: ubuntu-latest
 
     permissions:
@@ -224,7 +266,7 @@ jobs:
 
     steps:
     - name: Download signed release
-      uses: actions/download-artifact@v8
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
       with:
         pattern: signed-${{ env.project_name }}-*
         path: dist
@@ -235,12 +277,12 @@ jobs:
       run: sha256sum -b ${{ env.project_name }}-* > SHA256SUMS
 
     - name: Attest binaries
-      uses: actions/attest@v4
+      uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
       with:
         subject-checksums: dist/SHA256SUMS
 
     - name: Create GitHub Release
-      uses: softprops/action-gh-release@v3
+      uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
       with:
         files: dist/*
         name: "Release ${{ github.ref_name }}"
