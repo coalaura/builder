@@ -69,7 +69,7 @@ func NewSubcommand(name, usage string, languages []string, allowOS bool) *cli.Co
 		"[--include dir]...",
 		"[--dyn]", "[--stat]",
 		"[--musl]", "[--gnu]",
-		"[--compat]", "[--opt]",
+		"[--compat | --opt | --native]", "[--cpu level]", "[--aggressive]",
 		"[--min]", "[--no-min]",
 		"[--gen]", "[--no-gen]",
 		"[--debug]",
@@ -90,6 +90,7 @@ func NewSubcommand(name, usage string, languages []string, allowOS bool) *cli.Co
 	return &cli.Command{
 		Name:            name,
 		Usage:           usage,
+		Description:     "Go CPU presets: --compat (amd64 v1, arm64 v8.0), --opt (default: v3, v8.1 with LSE), --native (host only). --cpu overrides --compat or --opt with v1-v4 or v8.0-v8.9/v9.0-v9.5. --aggressive enables extra Linux CGO optimizations independently of CPU selection.",
 		ArgsUsage:       argsUsage,
 		SkipFlagParsing: true,
 		Action: func(_ context.Context, cmd *cli.Command) error {

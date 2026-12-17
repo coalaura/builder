@@ -9,6 +9,7 @@ import (
 )
 
 const (
+	defaultExperiments                = "runtimefreegc,newinliner,mapsplitgroup"
 	darwinNoteCommandSize             = 40
 	windowsRaceSynchronizationLibrary = "-lapi-ms-win-core-synch-l1-2-0"
 )
@@ -16,7 +17,7 @@ const (
 // Options describes the target and build characteristics.
 type Options struct {
 	Tags            []string
-	Experiments     []string
+	Experiments     []string // Ordered overrides; nil inherits GOEXPERIMENT.
 	OS              string
 	Arch            string
 	Libc            string // Linux libc: "musl", "gnu", or empty to select by link mode.
@@ -69,18 +70,33 @@ var cleanEnvironmentKeys = []string{
 	"CGO_LDFLAGS",
 }
 
-// Summary describes the build mode and applicable target libc.
+// Summary describes the build mode, CPU level and applicable target libc.
 func (config Config) Summary() string {
-	if config.Libc != "" {
-		return "mode: " + config.Mode + "; libc: " + config.Libc
+	summary := "mode: " + config.Mode
+
+	level := config.Env["GO"+strings.ToUpper(config.Env["GOARCH"])]
+	if level != "" {
+		summary += "; cpu: " + level
 	}
 
-	return "mode: " + config.Mode
+	if config.Libc != "" {
+		summary += "; libc: " + config.Libc
+	}
+
+	return summary
 }
 
 // Prepare returns all environment overrides and flags needed for a build.
 // An empty environment value means that an inherited variable must be removed.
 func Prepare(options Options) Config {
+	// The default presets need no host detection or user input validation.
+	config, _ := PrepareWithTuning(options, Tuning{})
+
+	return config
+}
+
+// PrepareWithTuning validates CPU overrides and prepares a build like Prepare.
+func PrepareWithTuning(options Options, tuning Tuning) (Config, error) {
 	targetOS := options.OS
 	if targetOS == "" {
 		targetOS = runtime.GOOS
@@ -89,6 +105,11 @@ func Prepare(options Options) Config {
 	arch := options.Arch
 	if arch == "" {
 		arch = runtime.GOARCH
+	}
+
+	err := tuning.ValidateCPU(targetOS, arch)
+	if err != nil {
+		return Config{}, err
 	}
 
 	env := make(map[string]string, len(cleanEnvironmentKeys)+5)
@@ -123,17 +144,12 @@ func Prepare(options Options) Config {
 		buildFlags = append(buildFlags, "-tags", strings.Join(tags, ","))
 	}
 
-	if arch == "amd64" {
-		if options.Optimize {
-			env["GOAMD64"] = "v3"
-		} else {
-			env["GOAMD64"] = "v1"
-		}
+	level := tuning.cpuLevel(arch, options.Optimize)
+	if level != "" {
+		env["GO"+strings.ToUpper(arch)] = level
 	}
 
-	experiments := uniqueCSV(strings.Join(options.Experiments, ","), "runtimefreegc,newinliner")
-
-	env["GOEXPERIMENT"] = strings.Join(experiments, ",")
+	env["GOEXPERIMENT"] = orderedExperiments(options.Experiments)
 
 	var libc string
 
@@ -153,9 +169,14 @@ func Prepare(options Options) Config {
 		}
 	}
 
-	if options.Optimize {
+	switch {
+	case tuning.Native:
+		mode += ",native"
+	case tuning.CPU != "":
+		mode += ",explicit"
+	case options.Optimize:
 		mode += ",opt"
-	} else {
+	default:
 		mode += ",compat"
 	}
 
@@ -164,7 +185,19 @@ func Prepare(options Options) Config {
 	}
 
 	if options.CGO {
-		configureCGO(env, &ldflags, options, targetOS, arch)
+		configureCGO(env, &ldflags, options, targetOS, arch, level)
+	}
+
+	if tuning.Aggressive {
+		// Only Linux executables consistently use an external ELF linker.
+		verifiedLibc := libc == "musl" || libc == "gnu" && options.Dynamic
+		if verifiedLibc && SupportsCGO(targetOS, arch) {
+			configureAggressive(env, options.Dynamic)
+
+			mode += ",aggressive"
+		} else {
+			mode += ",aggressive-inactive"
+		}
 	}
 
 	if options.MetadataEntries > 0 && options.CGO && targetOS == "darwin" {
@@ -179,7 +212,7 @@ func Prepare(options Options) Config {
 		LDFlags:    ldflags,
 		Libc:       libc,
 		Mode:       mode,
-	}
+	}, nil
 }
 
 // SupportsCGO reports whether CGO builds can target the OS and architecture.
@@ -189,7 +222,42 @@ func SupportsCGO(targetOS, arch string) bool {
 	return supported
 }
 
-func configureCGO(env map[string]string, ldflags *string, options Options, targetOS, arch string) {
+func orderedExperiments(overrides []string) string {
+	if overrides == nil {
+		overrides = []string{os.Getenv("GOEXPERIMENT")}
+	}
+
+	if len(overrides) == 0 || len(overrides) == 1 && overrides[0] == "" {
+		return defaultExperiments
+	}
+
+	// Go applies tokens left to right. Even identical tokens can be significant
+	// after a negation or a 'none' reset, so do not deduplicate them like tags.
+	size := len(defaultExperiments)
+
+	for _, group := range overrides {
+		size += len(group) + 1
+	}
+
+	var experiments strings.Builder
+
+	experiments.Grow(size)
+	experiments.WriteString(defaultExperiments)
+
+	for _, group := range overrides {
+		for experiment := range strings.SplitSeq(group, ",") {
+			experiment = strings.TrimSpace(experiment)
+			if experiment != "" {
+				experiments.WriteByte(',')
+				experiments.WriteString(experiment)
+			}
+		}
+	}
+
+	return experiments.String()
+}
+
+func configureCGO(env map[string]string, ldflags *string, options Options, targetOS, arch, level string) {
 	externalLink := targetOS == "linux"
 
 	externalLinkerFlags := make([]string, 0, 2)
@@ -227,15 +295,10 @@ func configureCGO(env map[string]string, ldflags *string, options Options, targe
 		env["CXX"] += " -target " + zigTarget
 	}
 
-	archFlag := ""
-
-	if arch == "amd64" {
-		archFlag = "-march=x86_64"
-
-		if options.Optimize {
-			archFlag = "-march=x86_64_v3"
-		}
-
+	// Zig treats -mtune=native as another CPU selection, not a tuning-only
+	// option. Keep a single explicit CPU on the compiler and linker drivers.
+	archFlag := zigCPUFlag(arch, level)
+	if archFlag != "" {
 		env["CC"] += " " + archFlag
 		env["CXX"] += " " + archFlag
 	}
@@ -264,10 +327,6 @@ func configureCGO(env map[string]string, ldflags *string, options Options, targe
 
 	cflags := "-g0 " + optimizationFlag + " -ffunction-sections -fdata-sections"
 
-	if archFlag != "" {
-		cflags += " " + archFlag
-	}
-
 	env["CGO_CFLAGS"] = cflags
 	env["CGO_CXXFLAGS"] = cflags
 
@@ -276,6 +335,20 @@ func configureCGO(env map[string]string, ldflags *string, options Options, targe
 	} else {
 		env["CGO_LDFLAGS"] = "-Wl,--gc-sections"
 	}
+}
+
+func configureAggressive(env map[string]string, dynamic bool) {
+	// CGO links intermediate objects as well as the final executable. Both
+	// stages need a linker that understands the compiler's LLVM bitcode.
+	flags := " -flto=thin -fno-semantic-interposition"
+
+	if dynamic {
+		flags += " -fno-plt"
+	}
+
+	env["CGO_CFLAGS"] += flags
+	env["CGO_CXXFLAGS"] += flags
+	env["CGO_LDFLAGS"] += " -flto=thin"
 }
 
 func resolveZigTarget(targetOS, arch, libc string, dynamic bool) string {

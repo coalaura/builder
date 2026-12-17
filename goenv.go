@@ -1,7 +1,7 @@
 package main
 
 import (
-	"os"
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -22,7 +22,7 @@ func prepareGo(req *Request) (goenv.Config, error) {
 		return goenv.Config{}, err
 	}
 
-	config := goenv.Prepare(goenv.Options{
+	config, err := goenv.PrepareWithTuning(goenv.Options{
 		CGO:             req.CGO,
 		OS:              req.TargetOS,
 		Arch:            req.TargetArch,
@@ -34,8 +34,26 @@ func prepareGo(req *Request) (goenv.Config, error) {
 		Minify:          req.Minify,
 		MetadataEntries: len(req.Metadata),
 		Cwd:             req.Cwd,
-		Experiments:     strings.Split(os.Getenv("GOEXPERIMENT"), ","),
-	})
+	}, req.Tuning)
+
+	if err != nil {
+		return goenv.Config{}, err
+	}
+
+	if req.Tuning.Aggressive && req.CGO && req.TargetOS == "linux" {
+		for _, flag := range parseGoFlags(req.GoFlags) {
+			switch flag.Name {
+			case "buildmode":
+				if flag.Value != "default" && flag.Value != "exe" && flag.Value != "pie" {
+					return goenv.Config{}, fmt.Errorf("--aggressive requires an executable build mode")
+				}
+			case "ldflags":
+				if requestsInternalLink(flag.Value) {
+					return goenv.Config{}, fmt.Errorf("--aggressive requires external linking")
+				}
+			}
+		}
+	}
 
 	config.Env["CGO_CPPFLAGS"] = includeFlags
 
@@ -45,6 +63,25 @@ func prepareGo(req *Request) (goenv.Config, error) {
 	}
 
 	return config, nil
+}
+
+func requestsInternalLink(flags string) bool {
+	if isQualifiedToolFlag(flags) {
+		_, flags, _ = strings.Cut(flags, "=")
+	}
+
+	var linkMode bool
+
+	for field := range strings.FieldsSeq(flags) {
+		field = strings.Trim(field, `"'`)
+		if field == "-linkmode=internal" || linkMode && field == "internal" {
+			return true
+		}
+
+		linkMode = field == "-linkmode"
+	}
+
+	return false
 }
 
 func goBoolFlagEnabled(args []string, name string) bool {

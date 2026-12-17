@@ -18,6 +18,8 @@ config := goenv.Prepare(goenv.Options{
 // Empty values remove inherited variables.
 ```
 
+For explicit tuning, use `config, err := goenv.PrepareWithTuning(options, goenv.Tuning{CPU: "v2", Aggressive: true})` or `goenv.Tuning{Native: true}`. Both functions use compatibility mode for `Options{}`; set `Optimize: true` for the CLI default.
+
 ## Install
 
 Install the latest signed release on Linux or macOS:
@@ -76,12 +78,15 @@ Setup fails if no usable package manager can provide a missing tool or if instal
 - `--stat`, `--static`: statically link CGO builds (the default)
 - `--musl`: select the musl target for Linux CGO builds
 - `--gnu`: select the GNU/glibc target for Linux CGO builds
-- `--compat`, `--compatible`: favor CPU compatibility and disable optimized mode
-- `--opt`, `--optimize`: favor optimization and disable compatibility mode (the default)
+- `--compat`, `--compatible`: target amd64 v1 or arm64 v8.0
+- `--opt`, `--optimize`: target amd64 v3 or arm64 v8.1 (the default)
+- `--native`: detect a CPU level for the current host only
+- `--cpu <level>`: override `--compat` or `--opt` with an explicit target level
+- `--aggressive`: enable extra Linux CGO optimizations independently of CPU selection
 - `--min`, `--minify`: minimize and compress builds
 - `--no-min`, `--no-minify`: disable minification
 
-Opposing build modes are mutually exclusive. Combining `--cgo` with `--pure`, `--dyn` with `--stat`, `--musl` with `--gnu`, `--compat` with `--opt` or `--min` with `--no-min` is an error.
+Choose at most one option from each group: `--cgo`/`--pure`, `--dyn`/`--stat`, `--musl`/`--gnu`, `--compat`/`--opt`/`--native`, `--min`/`--no-min`. `--native` also excludes `--cpu`.
 
 Linux CGO builds automatically select musl for static linking and GNU/glibc for dynamic linking. `--musl` and `--gnu` override that selection independently of the link mode; both require `--cgo` and a Linux Go target. The target architecture determines the corresponding Zig triple, such as `x86_64-linux-gnu` or `aarch64-linux-musl`. The `goenv` package exposes the same override through `Options.Libc`, accepting `"musl"`, `"gnu"` or an empty string for automatic selection.
 
@@ -101,6 +106,23 @@ Passing `-race` automatically enables CGO, even without `--cgo` or when `--pure`
 When cross-compiling a Darwin CGO build, builder uses an existing macOS SDK when one is available. It checks a valid `SDKROOT` first, then xmac and OSXCross layouts under the invocation directory, SDK/SDKs directories beside `bin` entries in `PATH`, xmac and OSXCross layouts under the home directory and finally common `/usr/local/osxcross` and `/opt/osxcross` prefixes on Linux. SDK discovery is optional; builder does not download an SDK and native macOS discovery remains Zig's responsibility.
 
 For these SDK builds, the CLI adapts existing external `-L` and `-F` directories to relative paths before invoking Zig. This prevents project libraries and frameworks from being searched inside the SDK while retaining the full sysroot for system libraries, frameworks and their re-exports. The adapter is part of the CLI; standalone `goenv.Prepare` callers continue to receive direct Zig commands.
+
+### Go performance
+
+`build`, `run`, `test` and `bench` use the same CPU level for Go and Zig C/C++. The default requires x86-64-v3 (including AVX2, BMI2 and FMA) or Armv8.1-A (including LSE atomics, CRC32 and RDM). Use `--compat` for older hardware or `--cpu` for a known deployment target: `v1`-`v4` on amd64, `v8.0`-`v8.9` or `v9.0`-`v9.5` on arm64. Other architectures keep Go's default.
+
+`--native` checks CPU and OS capabilities without CGO or external tools. It rejects cross-compilation and supports amd64 up to v4 and arm64 up to v8.4, falling back when features cannot be verified. Zig 0.17.1 treats `-mtune=native` as CPU selection or ignores it depending on argument order, so builder passes only the detected level.
+
+`--aggressive` adds ThinLTO and `-fno-semantic-interposition` to externally linked Linux amd64/arm64 CGO executables with musl or dynamic glibc. Dynamic builds also use `-fno-plt`. This can speed up calls across C/C++ files at the cost of link time and memory. Other configurations report `aggressive-inactive`. The usual `-O3` (`-Os` with `--min`) and dead-code elimination still apply.
+
+Builder prepends `runtimefreegc,newinliner,mapsplitgroup` to `GOEXPERIMENT`. Go processes your settings in order, including negations, repeated settings and `none` resets. A non-nil `Options.Experiments` replaces the inherited list of overrides.
+
+```sh
+builder build go linux --arch arm64 --cpu v8.2 --cgo --aggressive
+builder bench go --native --cgo --aggressive
+builder test go --cpu v2 -cpu 1,4             # Go's -cpu sets GOMAXPROCS
+GOEXPERIMENT=nomapsplitgroup builder run go --compat
+```
 
 ### CGO header directories
 

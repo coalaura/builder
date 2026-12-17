@@ -29,6 +29,7 @@ type Request struct {
 	CGO           bool
 	Dynamic       bool
 	Compatible    bool
+	Tuning        goenv.Tuning
 	Minify        bool
 	GUI           bool
 	NoGenerate    bool
@@ -178,6 +179,23 @@ func parseRequest(command string, args, languages []string, allowOS bool) (*Requ
 			i++
 
 			req.Output = args[i]
+
+			continue
+		}
+
+		if lower == "--cpu" || strings.HasPrefix(lower, "--cpu=") {
+			_, level, joined := strings.Cut(arg, "=")
+			if !joined && i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
+				i++
+
+				level = args[i]
+			}
+
+			if level == "" {
+				return nil, fmt.Errorf("--cpu requires a level")
+			}
+
+			req.Tuning.CPU = level
 
 			continue
 		}
@@ -403,6 +421,10 @@ func parseRequest(command string, args, languages []string, allowOS bool) (*Requ
 		case "--opt", "--optimize":
 			optimizeRequested = true
 			req.Compatible = false
+		case "--native":
+			req.Tuning.Native = true
+		case "--aggressive":
+			req.Tuning.Aggressive = true
 		case "--min", "--minify":
 			minifyRequested = true
 			req.Minify = true
@@ -441,8 +463,8 @@ func parseRequest(command string, args, languages []string, allowOS bool) (*Requ
 		return nil, fmt.Errorf("--dynamic and --static cannot be used together")
 	case muslRequested && gnuRequested:
 		return nil, fmt.Errorf("--musl and --gnu cannot be used together")
-	case compatibleRequested && optimizeRequested:
-		return nil, fmt.Errorf("--compatible and --optimize cannot be used together")
+	case compatibleRequested && optimizeRequested, req.Tuning.Native && (compatibleRequested || optimizeRequested):
+		return nil, fmt.Errorf("--compat, --opt and --native are mutually exclusive")
 	case minifyRequested && noMinifyRequested:
 		return nil, fmt.Errorf("--minify and --no-minify cannot be used together")
 	case generateRequested && noGenerateRequested:
@@ -468,6 +490,11 @@ func parseRequest(command string, args, languages []string, allowOS bool) (*Requ
 
 	if req.TargetArch == "" {
 		req.TargetArch = runtime.GOARCH
+	}
+
+	err = req.Tuning.ValidateCPU(req.TargetOS, req.TargetArch)
+	if err != nil {
+		return nil, err
 	}
 
 	if req.Libc != "" && req.TargetOS != "linux" {
@@ -499,6 +526,10 @@ func parseRequest(command string, args, languages []string, allowOS bool) (*Requ
 
 	if archRequested && req.Language != "go" {
 		return nil, fmt.Errorf("--arch is only supported for go builds")
+	}
+
+	if req.Language != "go" && (req.Tuning.Native || req.Tuning.Aggressive || req.Tuning.CPU != "") {
+		return nil, fmt.Errorf("--native, --cpu and --aggressive are only supported for Go projects")
 	}
 
 	if req.Libc != "" && req.Language != "go" {

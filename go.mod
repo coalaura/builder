@@ -6,6 +6,7 @@ require (
 	github.com/coalaura/plain v1.6.6
 	github.com/sassoftware/relic/v8 v8.3.1
 	github.com/urfave/cli/v3 v3.14.0
+	golang.org/x/sys v0.51.0
 )
 
 require (
@@ -20,7 +21,6 @@ require (
 	github.com/spf13/pflag v1.1.0 // indirect
 	github.com/zalando/go-keyring v0.2.8 // indirect
 	golang.org/x/crypto v0.61.0 // indirect
-	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/term v0.49.0 // indirect
 	howett.net/plist v1.0.1 // indirect
 	software.sslmate.com/src/go-pkcs12 v0.8.0 // indirect
