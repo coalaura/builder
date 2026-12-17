@@ -194,9 +194,9 @@ func PrepareWithTuning(options Options, tuning Tuning) (Config, error) {
 		if verifiedLibc && SupportsCGO(targetOS, arch) {
 			configureAggressive(env, options.Dynamic)
 
-			mode += ",aggressive"
+			mode += ",aggr"
 		} else {
-			mode += ",aggressive-inactive"
+			mode += ",aggr-off"
 		}
 	}
 

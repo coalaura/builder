@@ -113,7 +113,7 @@ For these SDK builds, the CLI adapts existing external `-L` and `-F` directories
 
 `--native` checks CPU and OS capabilities without CGO or external tools. It rejects cross-compilation and supports amd64 up to v4 and arm64 up to v8.4, falling back when features cannot be verified. Zig 0.17.1 treats `-mtune=native` as CPU selection or ignores it depending on argument order, so builder passes only the detected level.
 
-`--aggressive` adds ThinLTO and `-fno-semantic-interposition` to externally linked Linux amd64/arm64 CGO executables with musl or dynamic glibc. Dynamic builds also use `-fno-plt`. This can speed up calls across C/C++ files at the cost of link time and memory. Other configurations report `aggressive-inactive`. The usual `-O3` (`-Os` with `--min`) and dead-code elimination still apply.
+`--aggressive` adds ThinLTO and `-fno-semantic-interposition` to externally linked Linux amd64/arm64 CGO executables with musl or dynamic glibc. Dynamic builds also use `-fno-plt`. This can speed up calls across C/C++ files at the cost of link time and memory. Build summaries show `aggr` when active or `aggr-off` when requested but unavailable. The usual `-O3` (`-Os` with `--min`) and dead-code elimination still apply.
 
 Builder prepends `runtimefreegc,newinliner,mapsplitgroup` to `GOEXPERIMENT`. Go processes your settings in order, including negations, repeated settings and `none` resets. A non-nil `Options.Experiments` replaces the inherited list of overrides.
 
