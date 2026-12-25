@@ -6,6 +6,8 @@ import (
 	"context"
 	"crypto/x509"
 	"debug/macho"
+	_ "embed"
+	"encoding/asn1"
 	"encoding/binary"
 	"fmt"
 	"io"
@@ -14,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/sassoftware/relic/v8/lib/certloader"
@@ -92,6 +95,24 @@ type Verification struct {
 var (
 	timestampClient    = &http.Client{Timeout: 30 * time.Second}
 	signingChainClient = &http.Client{Timeout: 30 * time.Second}
+
+	// https://cacerts.digicert.com/DigiCertTrustedRootG4.crt
+	// DER SHA-256: 552f7bdcf1a7af9e6ce672017f4f12abf77240c78e761ac203d1d9d20ac89988
+	//go:embed digicert-trusted-root-g4.pem
+	timestampRootPEM []byte
+
+	// A non-system pool keeps timestamp trust independent of signing inputs
+	// and avoids the SSL server policy applied by Go's macOS system verifier.
+	timestampRoots = sync.OnceValues(func() (*x509.CertPool, error) {
+		roots := x509.NewCertPool()
+		if !roots.AppendCertsFromPEM(timestampRootPEM) {
+			return nil, fmt.Errorf("invalid embedded timestamp root")
+		}
+
+		return roots, nil
+	})
+
+	oidExtendedKeyUsage = asn1.ObjectIdentifier{2, 5, 29, 37}
 )
 
 func (prompt *emptyFirstPasswordPrompt) GetPasswd(message string) (string, error) {
@@ -289,7 +310,7 @@ func verifyTimestampedSignature(signature *pkcs9.TimestampedSignature, certifica
 		return nil, fmt.Errorf("secure timestamp is missing")
 	}
 
-	err := signature.CounterSignature.VerifyChain(nil, nil)
+	err := verifyTimestampChain(signature.CounterSignature)
 	if err != nil {
 		return nil, fmt.Errorf("verify timestamp chain: %w", err)
 	}
@@ -323,6 +344,44 @@ func verifyTimestampedSignature(signature *pkcs9.TimestampedSignature, certifica
 		Timestamp:          signingTime,
 		TimestampAuthority: signature.CounterSignature.Certificate,
 	}, nil
+}
+
+func verifyTimestampChain(timestamp *pkcs9.CounterSignature) error {
+	// A zero CurrentTime makes x509.Verify use the wall clock.
+	if timestamp.SigningTime.IsZero() {
+		return fmt.Errorf("timestamp signing time is missing")
+	}
+
+	if !hasTimestampingEKU(timestamp.Certificate) {
+		return fmt.Errorf("timestamp certificate must have a critical timestamping-only extended key usage")
+	}
+
+	roots, err := timestampRoots()
+	if err != nil {
+		return err
+	}
+
+	return timestamp.VerifyChain(roots, nil)
+}
+
+// RFC 3161 section 2.3 requires a critical EKU dedicated to timestamping.
+// x509.Verify alone also accepts certificates without an EKU restriction.
+func hasTimestampingEKU(leaf *x509.Certificate) bool {
+	if leaf == nil || len(leaf.ExtKeyUsage) != 1 || len(leaf.UnknownExtKeyUsage) != 0 {
+		return false
+	}
+
+	if leaf.ExtKeyUsage[0] != x509.ExtKeyUsageTimeStamping {
+		return false
+	}
+
+	for _, extension := range leaf.Extensions {
+		if extension.Id.Equal(oidExtendedKeyUsage) {
+			return extension.Critical
+		}
+	}
+
+	return false
 }
 
 func verifiedCertificateChain(leaf *x509.Certificate, roots *x509.CertPool, intermediates, embedded []*x509.Certificate, currentTime time.Time) ([]*x509.Certificate, error) {
