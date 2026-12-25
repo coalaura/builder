@@ -3,9 +3,9 @@ module github.com/coalaura/builder
 go 1.27.5
 
 require (
-	github.com/coalaura/plain v1.6.6
+	github.com/coalaura/plain v1.6.9
 	github.com/sassoftware/relic/v8 v8.3.1
-	github.com/urfave/cli/v3 v3.14.0
+	github.com/urfave/cli/v3 v3.16.3
 	golang.org/x/sys v0.51.0
 )
 
@@ -19,8 +19,8 @@ require (
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
 	github.com/spf13/cobra v1.10.2 // indirect
 	github.com/spf13/pflag v1.1.0 // indirect
-	github.com/zalando/go-keyring v0.2.8 // indirect
-	golang.org/x/crypto v0.61.0 // indirect
+	github.com/zalando/go-keyring v0.2.9 // indirect
+	golang.org/x/crypto v0.62.0 // indirect
 	golang.org/x/term v0.49.0 // indirect
 	howett.net/plist v1.0.1 // indirect
 	software.sslmate.com/src/go-pkcs12 v0.8.0 // indirect
