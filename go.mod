@@ -3,9 +3,9 @@ module github.com/coalaura/builder
 go 1.27.5
 
 require (
-	github.com/coalaura/plain v1.6.9
+	github.com/coalaura/plain v1.6.10
 	github.com/sassoftware/relic/v8 v8.3.1
-	github.com/urfave/cli/v3 v3.16.3
+	github.com/urfave/cli/v3 v3.17.1
 	golang.org/x/sys v0.51.0
 )
 
