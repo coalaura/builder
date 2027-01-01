@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	defaultExperiments                = "runtimefreegc,newinliner,mapsplitgroup"
+	defaultExperiments                = "runtimefreegc,newinliner,mapsplitgroup,runtimesecret"
 	darwinNoteCommandSize             = 40
 	windowsRaceSynchronizationLibrary = "-lapi-ms-win-core-synch-l1-2-0"
 )

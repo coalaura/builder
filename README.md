@@ -115,7 +115,7 @@ For these SDK builds, the CLI adapts existing external `-L` and `-F` directories
 
 `--aggressive` adds ThinLTO and `-fno-semantic-interposition` to externally linked Linux amd64/arm64 CGO executables with musl or dynamic glibc. Dynamic builds also use `-fno-plt`. This can speed up calls across C/C++ files at the cost of link time and memory. Build summaries show `aggr` when active or `aggr-off` when requested but unavailable. The usual `-O3` (`-Os` with `--min`) and dead-code elimination still apply.
 
-Builder prepends `runtimefreegc,newinliner,mapsplitgroup` to `GOEXPERIMENT`. Go processes your settings in order, including negations, repeated settings and `none` resets. A non-nil `Options.Experiments` replaces the inherited list of overrides.
+Builder prepends `runtimefreegc,newinliner,mapsplitgroup,runtimesecret` to `GOEXPERIMENT`. Go processes your settings in order, including negations, repeated settings and `none` resets. A non-nil `Options.Experiments` replaces the inherited list of overrides.
 
 ```sh
 builder build go linux --arch arm64 --cpu v8.2 --cgo --aggressive
