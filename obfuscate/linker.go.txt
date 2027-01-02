@@ -10,10 +10,30 @@ import (
 var (
 	compactFuncs = newCompactTable()
 	compactFiles = newCompactTable()
+	namesSaved   bool
 )
 
+// The linker can run writers in parallel. After sizing, the tables are
+// read-only and every shortened label must already be in the saved map.
+func (table *compactTable) compact(name, prefix string) string {
+	if !namesSaved {
+		return table.label(name, prefix)
+	}
+
+	if name == "" || prefix == "" {
+		return name
+	}
+
+	label, ok := table.forward[name]
+	if !ok {
+		Exitf("unexpected name after sizing Go name tables: %q", name)
+	}
+
+	return label
+}
+
 func compactFunction(name string) string {
-	return compactFuncs.label(name, compactPrefix(name))
+	return compactFuncs.compact(name, compactPrefix(name))
 }
 
 func compactFile(name string) string {
@@ -21,12 +41,21 @@ func compactFile(name string) string {
 		return name
 	}
 
-	return compactFiles.label(name, "f")
+	return compactFiles.compact(name, "f")
+}
+
+func saveNames() {
+	err := writeNames()
+	if err != nil {
+		Exitf("write name map: %v", err)
+	}
+
+	namesSaved = true
 }
 
 // Stage the map beside the private linker. A second link would overwrite
 // the first program's map, so accept only one executable per build.
-func saveNames() error {
+func writeNames() error {
 	linker, err := os.Executable()
 	if err != nil {
 		return err

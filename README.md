@@ -148,7 +148,7 @@ builder test go --cgo --include "./native headers" --include ./third_party/inclu
 - `--no-gen`, `--no-generate`: skip `go generate ./...`
 - `--out`, `--output`: override the Go build output name or path
 - `--arch`: override the Go target architecture (defaults to the host architecture)
-- `--obfuscate[=path]`: shorten Go function and file names and optionally save a private JSON name map
+- `--obfuscate[=path]`: shorten Go function and file names and optionally save a private JSON name map (experimental)
 - `--meta key=value`: embed native executable metadata; repeat for multiple entries
 
 Common Go build and test flags can be passed directly before `--`. Builder merges `-ldflags` and `-tags` with its generated values and lets explicit Go flags override conflicting defaults.
@@ -163,14 +163,14 @@ builder build go linux --meta version=1.2.3 --meta commit=abc123
 
 The generation options are mutually exclusive, as are `--pace` and `--no-pace`.
 
-### Go name obfuscation
+### Go name obfuscation (experimental)
 
 ```sh
 builder build go linux --obfuscate
 builder build go windows --arch arm64 --cgo --pace --obfuscate=windows-arm64.json
 ```
 
-Builder uses the project's Go or PACE toolchain. The overlay supports stable Go 1.25, 1.26 and 1.27 releases with reviewed `pcln.go` sources. Unknown releases and changed linker sources fail the build. Builder itself still requires the Go version in its own `go.mod`.
+Builder uses the project's Go or PACE toolchain. It parses the linker's `pcln.go` and checks how the linker sizes and writes both name tables before applying the overlay. Compatible releases need no allowlist update. If Builder cannot identify these operations unambiguously, the build fails. Test the resulting executable and its name map when upgrading Go. Builder itself still requires the Go version in its own `go.mod`.
 
 For obfuscated builds, Builder prepends only `newinliner` on Go 1.25 and `runtimefreegc,newinliner,runtimesecret` on Go 1.26. Go 1.27 uses the usual defaults. Your `GOEXPERIMENT` entries follow in their original order, including negations and `none`. The selected toolchain validates them.
 

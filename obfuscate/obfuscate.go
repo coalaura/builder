@@ -6,25 +6,12 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
-	"go/version"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 )
-
-// Pin reviewed linker sources, not individual patch releases.
-const (
-	pcln125 = "6b49aba64331037945fd062f9efa80d9f3b7725938e10710851a9fb81692393a"
-	pcln126 = "6562c101bb8555579af885b2ea016007d76db7fccf00de993ac0398e25cb0e99"
-)
-
-type tableEdit struct {
-	before string
-	after  string
-	count  int
-}
 
 //go:embed names.go
 var names string
@@ -53,16 +40,17 @@ func PrepareLinker(executable, project, directory string) (string, string, error
 	}
 
 	root, release, found := strings.Cut(strings.TrimSpace(string(data)), "\n")
-	if !found || linkerHash(release) == "" {
+	root = strings.TrimSuffix(root, "\r")
+
+	if !found || !filepath.IsAbs(root) || release == "" {
 		return "", "", fmt.Errorf("unsupported Go toolchain for obfuscation: %q", release)
 	}
 
-	root = strings.TrimSuffix(root, "\r")
 	source := filepath.Join(root, "src", "cmd", "link", "internal", "ld")
 
-	overlay, err := prepareOverlay(source, directory, release)
+	overlay, err := prepareOverlay(source, directory)
 	if err != nil {
-		return "", "", err
+		return "", "", fmt.Errorf("prepare %s linker: %w", release, err)
 	}
 
 	linker := filepath.Join(directory, "link")
@@ -90,31 +78,13 @@ func PrepareLinker(executable, project, directory string) (string, string, error
 	return linker, release, nil
 }
 
-func linkerHash(release string) string {
-	series := version.Lang(release)
-
-	patch, found := strings.CutPrefix(release, series+".")
-	if !found || patch == "" || strings.Trim(patch, "0123456789") != "" {
-		return ""
-	}
-
-	switch series {
-	case "go1.25":
-		return pcln125
-	case "go1.26", "go1.27":
-		return pcln126
-	default:
-		return ""
-	}
-}
-
-func prepareOverlay(source, directory, release string) (string, error) {
+func prepareOverlay(source, directory string) (string, error) {
 	data, err := os.ReadFile(filepath.Join(source, "pcln.go"))
 	if err != nil {
 		return "", err
 	}
 
-	code, err := patchTables(release, data)
+	code, err := patchTables(data)
 	if err != nil {
 		return "", err
 	}
@@ -146,32 +116,6 @@ func prepareOverlay(source, directory, release string) (string, error) {
 	path := filepath.Join(directory, "overlay.json")
 
 	return path, os.WriteFile(path, data, 0600)
-}
-
-func patchTables(release string, data []byte) (string, error) {
-	if fmt.Sprintf("%x", sha256.Sum256(data)) != linkerHash(release) {
-		return "", fmt.Errorf("unrecognized %s linker source (pcln.go)", release)
-	}
-
-	// Size and emit the same labels. Go still owns offsets, relocations and signatures.
-	edits := []tableEdit{
-		{"symtab.AddCStringAt(int64(off), ctxt.loader.SymName(s))", "symtab.AddCStringAt(int64(off), compactFunction(ctxt.loader.SymName(s)))", 1},
-		{"len(ctxt.loader.SymName(s)) + 1", "len(compactFunction(ctxt.loader.SymName(s))) + 1", 1},
-		{"expandFile(filename)", "compactFile(expandFile(filename))", 2},
-		{"state.generatePctab(ctxt, funcs)", "if err := saveNames(); err != nil { Exitf(\"write name map: %v\", err) }\n\tstate.generatePctab(ctxt, funcs)", 1},
-	}
-
-	code := string(data)
-
-	for _, edit := range edits {
-		if strings.Count(code, edit.before) != edit.count {
-			return "", fmt.Errorf("unexpected linker source at %q", edit.before)
-		}
-
-		code = strings.ReplaceAll(code, edit.before, edit.after)
-	}
-
-	return code, nil
 }
 
 // Version gives the modified linker its own Go build cache identity.
