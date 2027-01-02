@@ -1,0 +1,54 @@
+package ld
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+var (
+	compactFuncs = newCompactTable()
+	compactFiles = newCompactTable()
+)
+
+func compactFunction(name string) string {
+	return compactFuncs.label(name, compactPrefix(name))
+}
+
+func compactFile(name string) string {
+	if strings.HasPrefix(name, "<") {
+		return name
+	}
+
+	return compactFiles.label(name, "f")
+}
+
+// Stage the map beside the private linker. A second link would overwrite
+// the first program's map, so accept only one executable per build.
+func saveNames() error {
+	linker, err := os.Executable()
+	if err != nil {
+		return err
+	}
+
+	path := filepath.Join(filepath.Dir(linker), "names.json")
+
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+
+	err = json.NewEncoder(file).Encode(map[string]map[string]string{
+		"functions": compactFuncs.reverse,
+		"files":     compactFiles.reverse,
+	})
+
+	if err != nil {
+		file.Close()
+
+		return err
+	}
+
+	return file.Close()
+}

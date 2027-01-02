@@ -49,6 +49,8 @@ func NewCLI() *cli.Command {
 			NewSignSubcommand(),
 			NewVerifySubcommand(),
 
+			newGoToolCommand(),
+
 			// big time darwin tomfoolery
 			newDarwinCompilerCommand(),
 		},
@@ -76,7 +78,7 @@ func NewSubcommand(name, usage string, languages []string, allowOS bool) *cli.Co
 	)
 
 	if name == "build" {
-		parts = append(parts, "[--arch arch]", "[--out name]", "[--meta key=value]...", "[--sign key-file]", "[--sign-chain file-or-url]...", "[--passphrase value]")
+		parts = append(parts, "[--arch arch]", "[--obfuscate[=map.json]]", "[--out name]", "[--meta key=value]...", "[--sign key-file]", "[--sign-chain file-or-url]...", "[--passphrase value]")
 	}
 
 	if name == "build" || name == "run" {

@@ -31,6 +31,8 @@ type Request struct {
 	Compatible    bool
 	Tuning        goenv.Tuning
 	Minify        bool
+	Obfuscate     bool
+	NameMap       string
 	GUI           bool
 	NoGenerate    bool
 	Debug         bool
@@ -128,6 +130,22 @@ func parseRequest(command string, args, languages []string, allowOS bool) (*Requ
 
 				req.GoFlags = append(req.GoFlags, args[i])
 			}
+
+			continue
+		}
+
+		if lower == "--obfuscate" || strings.HasPrefix(lower, "--obfuscate=") {
+			if command != "build" {
+				return nil, fmt.Errorf("unknown argument for %s: --obfuscate", command)
+			}
+
+			_, path, joined := strings.Cut(arg, "=")
+			if joined && path == "" {
+				return nil, fmt.Errorf("--obfuscate= requires a map path")
+			}
+
+			req.Obfuscate = true
+			req.NameMap = path
 
 			continue
 		}
@@ -518,6 +536,13 @@ func parseRequest(command string, args, languages []string, allowOS bool) (*Requ
 	req.Project, req.RunTarget = resolveProjectTarget(command, req.Cwd, req.Target, req.Language)
 	if req.Package != "" {
 		req.RunTarget = req.Package
+	}
+
+	if req.Obfuscate {
+		err = validateObfuscation(req)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	if req.Output != "" && req.Language != "go" {

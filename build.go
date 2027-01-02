@@ -43,16 +43,26 @@ func ExecuteBuild(req *Request) error {
 
 		log.Infof("[%s/%s/%s/%s] building %s (%s)\n", executable, req.TargetOS, req.TargetArch, filepath.Base(output), main, cfg.Summary())
 
-		args := []string{"build"}
+		build := func(path string, flags ...string) error {
+			args := []string{"build"}
 
-		args = append(args, resolveGoFlags(req, cfg)...)
-		args = append(args, "-o", output)
-		args = append(args, req.Forward...)
-		args = append(args, main)
+			args = append(args, flags...)
+			args = append(args, resolveGoFlags(req, cfg)...)
+			args = append(args, "-o", path)
+			args = append(args, req.Forward...)
+			args = append(args, main)
+
+			return RunProcess(req.Debug, req.Project, cfg.Env, executable, args...)
+		}
 
 		start := time.Now()
 
-		err = RunProcess(req.Debug, req.Project, cfg.Env, executable, args...)
+		if req.Obfuscate {
+			err = buildObfuscated(req, output, build)
+		} else {
+			err = build(output)
+		}
+
 		if err != nil {
 			return err
 		}

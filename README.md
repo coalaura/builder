@@ -148,6 +148,7 @@ builder test go --cgo --include "./native headers" --include ./third_party/inclu
 - `--no-gen`, `--no-generate`: skip `go generate ./...`
 - `--out`, `--output`: override the Go build output name or path
 - `--arch`: override the Go target architecture (defaults to the host architecture)
+- `--obfuscate[=path]`: shorten Go function and file names and optionally save a private JSON name map
 - `--meta key=value`: embed native executable metadata; repeat for multiple entries
 
 Common Go build and test flags can be passed directly before `--`. Builder merges `-ldflags` and `-tags` with its generated values and lets explicit Go flags override conflicting defaults.
@@ -161,6 +162,17 @@ builder build go linux --meta version=1.2.3 --meta commit=abc123
 `--pace` applies to `build`, `run`, `test` and `bench`, including generation and package discovery. The `pace` executable must be available in `PATH`.
 
 The generation options are mutually exclusive, as are `--pace` and `--no-pace`.
+
+### Go name obfuscation
+
+```sh
+builder build go linux --obfuscate
+builder build go windows --arch arm64 --cgo --pace --obfuscate=windows-arm64.json
+```
+
+This opt-in feature requires the stock Go 1.27.5 linker sources. Builder builds a private linker with a temporary overlay and selects it through `-toolexec`. The installed toolchain stays unchanged. Use one executable per build and a fresh map path. The path is relative to the invocation directory. Keep maps private and retain them alongside the matching build records.
+
+Stack traces, profiles and runtime caller lookups use the shortened names. The map contains `functions` and `files` keyed by short name. Some runtime frames retain their original names. Strings, reflection data and native symbols may still reveal identifiers. Normal CGO compiler and SDK requirements apply. For reproducible Windows CGO builds, set `SOURCE_DATE_EPOCH` to a fixed Unix timestamp so Zig emits a stable PE timestamp.
 
 ### Signing
 
