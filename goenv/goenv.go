@@ -2,6 +2,7 @@
 package goenv
 
 import (
+	"go/version"
 	"os"
 	"runtime"
 	"strconv"
@@ -149,7 +150,7 @@ func PrepareWithTuning(options Options, tuning Tuning) (Config, error) {
 		env["GO"+strings.ToUpper(arch)] = level
 	}
 
-	env["GOEXPERIMENT"] = orderedExperiments(options.Experiments)
+	env["GOEXPERIMENT"] = Experiments("", options.Experiments)
 
 	var libc string
 
@@ -222,18 +223,28 @@ func SupportsCGO(targetOS, arch string) bool {
 	return supported
 }
 
-func orderedExperiments(overrides []string) string {
+// Experiments applies the selected Go release's defaults before user overrides.
+// An empty release uses Builder's current defaults. Nil overrides inherit GOEXPERIMENT.
+func Experiments(release string, overrides []string) string {
+	defaults := defaultExperiments
+
+	switch version.Lang(release) {
+	case "go1.25":
+		defaults = "newinliner"
+	case "go1.26":
+		defaults = "runtimefreegc,newinliner,runtimesecret"
+	}
+
 	if overrides == nil {
 		overrides = []string{os.Getenv("GOEXPERIMENT")}
 	}
 
 	if len(overrides) == 0 || len(overrides) == 1 && overrides[0] == "" {
-		return defaultExperiments
+		return defaults
 	}
 
-	// Go applies tokens left to right. Even identical tokens can be significant
-	// after a negation or a 'none' reset, so do not deduplicate them like tags.
-	size := len(defaultExperiments)
+	// Go applies tokens from left to right, including negations and none resets.
+	size := len(defaults)
 
 	for _, group := range overrides {
 		size += len(group) + 1
@@ -242,14 +253,14 @@ func orderedExperiments(overrides []string) string {
 	var experiments strings.Builder
 
 	experiments.Grow(size)
-	experiments.WriteString(defaultExperiments)
+	experiments.WriteString(defaults)
 
 	for _, group := range overrides {
-		for experiment := range strings.SplitSeq(group, ",") {
-			experiment = strings.TrimSpace(experiment)
-			if experiment != "" {
+		for value := range strings.SplitSeq(group, ",") {
+			value = strings.TrimSpace(value)
+			if value != "" {
 				experiments.WriteByte(',')
-				experiments.WriteString(experiment)
+				experiments.WriteString(value)
 			}
 		}
 	}

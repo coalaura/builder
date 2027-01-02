@@ -1,8 +1,6 @@
 package obfuscate
 
-import (
-	"strings"
-)
+import "strings"
 
 const (
 	digits  = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
@@ -62,12 +60,13 @@ func compactVisible(name string) bool {
 		return len(value) > 0 && value[0] >= 'A' && value[0] <= 'Z'
 	}
 
-	before, after, found := strings.CutLast(name, ".")
-	if !found {
+	// This file is embedded in linkers built with Go 1.25 and later.
+	index := strings.LastIndexByte(name, '.')
+	if index < 0 {
 		return exported(name)
 	}
 
-	return exported(strings.TrimPrefix(before, "(*")) && exported(after)
+	return exported(strings.TrimPrefix(name[:index], "(*")) && exported(name[index+1:])
 }
 
 // Keep runtime classification prefixes, reflection stubs, special frames,

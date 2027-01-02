@@ -170,9 +170,13 @@ builder build go linux --obfuscate
 builder build go windows --arch arm64 --cgo --pace --obfuscate=windows-arm64.json
 ```
 
-This opt-in feature requires the stock Go 1.27.5 linker sources. Builder builds a private linker with a temporary overlay and selects it through `-toolexec`. The installed toolchain stays unchanged. Use one executable per build and a fresh map path. The path is relative to the invocation directory. Keep maps private and retain them alongside the matching build records.
+Builder uses the project's Go or PACE toolchain. The overlay supports stable Go 1.25, 1.26 and 1.27 releases with reviewed `pcln.go` sources. Unknown releases and changed linker sources fail the build. Builder itself still requires the Go version in its own `go.mod`.
 
-Stack traces, profiles and runtime caller lookups use the shortened names. The map contains `functions` and `files` keyed by short name. Some runtime frames retain their original names. Strings, reflection data and native symbols may still reveal identifiers. Normal CGO compiler and SDK requirements apply. For reproducible Windows CGO builds, set `SOURCE_DATE_EPOCH` to a fixed Unix timestamp so Zig emits a stable PE timestamp.
+For obfuscated builds, Builder prepends only `newinliner` on Go 1.25 and `runtimefreegc,newinliner,runtimesecret` on Go 1.26. Go 1.27 uses the usual defaults. Your `GOEXPERIMENT` entries follow in their original order, including negations and `none`. The selected toolchain validates them.
+
+Builder builds a private linker with a temporary overlay and selects it through `-toolexec`. The installed toolchain stays unchanged. Use one executable per build and a fresh map path. The path is relative to the invocation directory. Keep maps private and retain them alongside the matching build records.
+
+Stack traces, profiles and runtime caller lookups use the shortened names. The map contains `functions` and `files` keyed by short name. Some runtime frames retain their original names. Strings, reflection data, native symbols and retained debug information may still reveal identifiers. Normal CGO compiler and SDK requirements apply. For reproducible Windows CGO builds, set `SOURCE_DATE_EPOCH` to a fixed Unix timestamp so Zig emits a stable PE timestamp.
 
 ### Signing
 

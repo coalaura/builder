@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/coalaura/builder/goenv"
 	"github.com/coalaura/builder/obfuscate"
 	"github.com/urfave/cli/v3"
 )
@@ -71,7 +72,7 @@ func validateObfuscation(req *Request) error {
 	return nil
 }
 
-func buildObfuscated(req *Request, output string, build func(string, ...string) error) error {
+func buildObfuscated(req *Request, output string, env map[string]string, build func(string, ...string) error) error {
 	builder, err := os.Executable()
 	if err != nil {
 		return err
@@ -120,10 +121,12 @@ func buildObfuscated(req *Request, output string, build func(string, ...string) 
 		return err
 	}
 
-	linker, err := obfuscate.Prepare(req.GoExecutable(), req.Project, directory)
+	linker, release, err := obfuscate.PrepareLinker(req.GoExecutable(), req.Project, directory)
 	if err != nil {
 		return err
 	}
+
+	env["GOEXPERIMENT"] = goenv.Experiments(release, nil)
 
 	linker, err = quoteCompilerExecutable(linker)
 	if err != nil {

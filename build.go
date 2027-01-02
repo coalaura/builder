@@ -58,7 +58,7 @@ func ExecuteBuild(req *Request) error {
 		start := time.Now()
 
 		if req.Obfuscate {
-			err = buildObfuscated(req, output, build)
+			err = buildObfuscated(req, output, cfg.Env, build)
 		} else {
 			err = build(output)
 		}
